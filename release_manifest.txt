@@ -11,5 +11,3 @@ Artifacts
 
 Git
 - branch: main
-- commit: db014453f8546c5be120d0398a04406b2e2a370d
-EOF && git add release_manifest.txt && git commit -m "Add release manifest for v2.4 build"
