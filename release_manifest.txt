@@ -1,0 +1,15 @@
+DJI SRT Viewer Release Manifest
+Generated: 2026-08-20T06:11:03Z
+Version: 2.4
+Build Type: onedir macOS app bundle
+
+Artifacts
+- dist/DJI SRT Viewer.app/Contents/MacOS/DJI SRT Viewer
+  sha256: a7f6c6a5475f45e03f88fb6eb1b1267a2e56e8e751de9a28e578c02316e61013
+- dist/DJI SRT Viewer.app (aggregate of file checksums)
+  sha256: d994ca8498ff908fd42ebbe840c2a8c8c8913c291600560528ba3f5dbe92abab
+
+Git
+- branch: main
+- commit: db014453f8546c5be120d0398a04406b2e2a370d
+EOF && git add release_manifest.txt && git commit -m "Add release manifest for v2.4 build"
