@@ -62,7 +62,7 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
-    argv_emulation=False,
+    argv_emulation=True,
     target_arch='arm64',
     codesign_identity=None,
     entitlements_file=None,
@@ -81,4 +81,16 @@ app = BUNDLE(
     name='DJI SRT Viewer.app',
     icon=None,
     bundle_identifier='com.microconcepts.dji-srt-viewer',
+    info_plist={
+        'CFBundleDisplayName': 'DJI SRT Viewer',
+        'CFBundleName': 'DJI SRT Viewer',
+        'CFBundleDocumentTypes': [
+            {
+                'CFBundleTypeName': 'SRT Subtitle File',
+                'CFBundleTypeRole': 'Viewer',
+                'CFBundleTypeExtensions': ['srt', 'SRT'],
+                'LSHandlerRank': 'Owner',
+            },
+        ],
+    },
 )

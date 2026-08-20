@@ -50,7 +50,7 @@ def _ensure_matplotlib():
     _mpl_ready = True
 
 
-APP_VERSION = '2.4'
+APP_VERSION = '2.5'
 
 # ---------------------------------------------------------------------------
 # Colour palette
@@ -89,12 +89,14 @@ class GUI:
         self._temp_files: list  = []
         self._selected_frame_idx: Optional[int] = None
         self._map_selection_artist = None
+        self._pending_open_path: Optional[str] = None
 
         self._setup_window()
         self._build_toolbar()
         self._build_main_area()
         self._build_statusbar()
         self._setup_drag_and_drop()
+        self._setup_mac_open_document()
 
         # Import matplotlib in background immediately so it's ready by first file open
         threading.Thread(target=_ensure_matplotlib, daemon=True).start()
@@ -118,6 +120,16 @@ class GUI:
             self._drag_drop_ready = True
         except Exception:
             self._drag_drop_ready = False
+
+    def _setup_mac_open_document(self):
+        """Handle repeated Finder/Open With requests in the running macOS app."""
+        if os.name != 'posix' or not hasattr(self.root, 'createcommand'):
+            return
+
+        try:
+            self.root.createcommand('::tk::mac::OpenDocument', self._on_mac_open_document)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Window setup
@@ -384,6 +396,39 @@ class GUI:
         self._show_progress(True)
         self._status(f'Loading {os.path.basename(path)} …')
         self.controller.load_file(path)
+
+    def open_startup_file(self, path: str):
+        """Open a file passed in on app launch (Finder/Open With or argv)."""
+        if not path:
+            return
+        self._queue_open_file(path)
+
+    def _on_mac_open_document(self, *paths):
+        """Tcl callback for macOS open-document events from Finder/Spotlight."""
+        if not paths:
+            return
+        for path in paths:
+            if path and os.path.isfile(path) and path.lower().endswith('.srt'):
+                self._queue_open_file(path)
+                return
+
+    def open_external_files(self, *paths):
+        """Open files passed from the launcher or external app-open events."""
+        for path in paths:
+            if path and os.path.isfile(path) and path.lower().endswith('.srt'):
+                self._queue_open_file(path)
+                return
+
+    def _queue_open_file(self, path: str):
+        """Schedule file opening on the Tk event loop and keep only the latest request."""
+        self._pending_open_path = path
+        self.root.after(0, self._flush_pending_open_file)
+
+    def _flush_pending_open_file(self):
+        path = self._pending_open_path
+        self._pending_open_path = None
+        if path:
+            self._load_file(path)
 
     def _on_file_drop(self, event):
         paths = self._parse_drop_paths(getattr(event, 'data', ''))

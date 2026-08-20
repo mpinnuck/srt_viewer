@@ -52,6 +52,7 @@ class Controller:
         self.filepath: str = ''
         self.terrain_elevations: Optional[List[float]] = None
         self.terrain_state: str = 'idle'   # 'idle' | 'fetching' | 'ready' | 'error'
+        self._load_generation: int = 0
 
         # Callbacks registered by the GUI
         self.on_load_progress:  Optional[Callable[[float], None]] = None
@@ -75,27 +76,37 @@ class Controller:
 
     def load_file(self, filepath: str):
         """Load an SRT file in a background thread."""
+        self._load_generation += 1
+        generation = self._load_generation
+
         self.filepath = filepath
+        self.frames = []
+        self.stats = {}
+        self.terrain_elevations = None
+        self.terrain_state = 'idle'
         self.config.set('last_srt_dir', os.path.dirname(filepath))
         self.config.save()
 
         thread = threading.Thread(target=self._load_worker,
-                                  args=(filepath,), daemon=True)
+                                  args=(filepath, generation), daemon=True)
         thread.start()
 
-    def _load_worker(self, filepath: str):
+    def _load_worker(self, filepath: str, generation: int):
         try:
-            self.terrain_elevations = None   # clear stale terrain on new file
-            self.terrain_state      = 'idle'
             self._parser.stride = self.config.get('stride', 60)
-            self.frames = self._parser.parse(
+            frames = self._parser.parse(
                 filepath,
                 progress_callback=self._progress_cb
             )
+            if generation != self._load_generation:
+                return
+            self.frames = frames
             self.stats = SRTParser.stats(self.frames)
             if self.on_load_complete:
                 self.on_load_complete()
         except Exception as e:
+            if generation != self._load_generation:
+                return
             if self.on_load_error:
                 self.on_load_error(str(e))
 
@@ -127,9 +138,10 @@ class Controller:
     def fetch_terrain(self):
         """Start a background thread to fetch terrain elevation for all GPS points."""
         self.terrain_state = 'fetching'
-        threading.Thread(target=self._terrain_worker, daemon=True).start()
+        generation = self._load_generation
+        threading.Thread(target=self._terrain_worker, args=(generation,), daemon=True).start()
 
-    def _terrain_worker(self):
+    def _terrain_worker(self, generation: int):
         try:
             import requests
             import numpy as np
@@ -157,10 +169,14 @@ class Controller:
             self.terrain_elevations = list(
                 np.interp(all_indices, sampled_indices, sampled_elevs)
             )
+            if generation != self._load_generation:
+                return
             self.terrain_state = 'ready'
             if self.on_terrain_ready:
                 self.on_terrain_ready()
         except Exception as e:
+            if generation != self._load_generation:
+                return
             self.terrain_state = 'error'
             if self.on_terrain_error:
                 self.on_terrain_error(str(e))

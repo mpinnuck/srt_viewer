@@ -31,9 +31,20 @@ from controller import Controller
 from gui import GUI
 
 
+def _initial_srt_paths(argv):
+    paths = []
+    for arg in argv[1:]:
+        if not arg:
+            continue
+        if os.path.isfile(arg) and arg.lower().endswith('.srt'):
+            paths.append(arg)
+    return paths
+
+
 def main():
     config     = Config()
     controller = Controller(config)
+    initial_paths = _initial_srt_paths(sys.argv)
 
     if TkinterDnD is not None:
         try:
@@ -42,7 +53,11 @@ def main():
             root = tk.Tk()
     else:
         root = tk.Tk()
-    GUI(root, config, controller)
+    gui = GUI(root, config, controller)
+
+    if initial_paths:
+        root.after(0, lambda: gui.open_external_files(*initial_paths))
+
     root.mainloop()
 
 
