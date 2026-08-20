@@ -62,6 +62,7 @@ ACCENT   = '#7eb8f7'   # blue accent
 GREEN    = '#a6e3a1'
 YELLOW   = '#f9e2af'
 RED      = '#f38ba8'
+PIN_RED  = '#ff3b30'
 TEXT     = '#cdd6f4'
 SUBTEXT  = '#6c7086'
 GRID     = '#313244'
@@ -86,6 +87,8 @@ class GUI:
         self._progress_polling = False
         self._tile_generation  = 0
         self._temp_files: list  = []
+        self._selected_frame_idx: Optional[int] = None
+        self._map_selection_artist = None
 
         self._setup_window()
         self._build_toolbar()
@@ -297,6 +300,10 @@ class GUI:
         self._spd_canvas = FigureCanvasTkAgg(self._spd_fig, master=self._spd_parent)
         self._spd_canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=4)
 
+        # Click either chart to highlight the corresponding map sample.
+        self._alt_canvas.mpl_connect('button_press_event', self._on_alt_chart_click)
+        self._spd_canvas.mpl_connect('button_press_event', self._on_speed_chart_click)
+
         self._mpl_ready = True
         self._redraw_all()
 
@@ -306,6 +313,43 @@ class GUI:
             spine.set_color(GRID)
         ax.tick_params(colors=SUBTEXT, labelsize=8)
         ax.grid(color=GRID, linewidth=0.5, linestyle='--')
+
+    def _timeline_limits_and_ticks(self):
+        """Return shared x-axis limits/ticks for altitude and speed charts."""
+        if not self.controller.loaded or len(self.controller.frames) < 2:
+            return 0.0, 1.0, [0.0, 0.5, 1.0]
+
+        start = self.controller.frames[0].timestamp
+        end = self.controller.frames[-1].timestamp
+        duration_min = max(0.1, (end - start).total_seconds() / 60.0)
+
+        if duration_min <= 1:
+            step = 0.1
+        elif duration_min <= 5:
+            step = 0.5
+        elif duration_min <= 15:
+            step = 1.0
+        elif duration_min <= 30:
+            step = 2.0
+        elif duration_min <= 60:
+            step = 5.0
+        else:
+            step = 10.0
+
+        tick_count = int(duration_min // step)
+        ticks = [i * step for i in range(tick_count + 1)]
+        if not ticks or ticks[-1] < duration_min:
+            ticks.append(duration_min)
+        return 0.0, duration_min, ticks
+
+    def _apply_timeline_axis(self, ax):
+        xmin, xmax, ticks = self._timeline_limits_and_ticks()
+        ax.set_xlim(xmin, xmax)
+        ax.set_xticks(ticks)
+
+    def _apply_timeline_layout(self, fig):
+        """Use identical chart margins so timelines line up vertically."""
+        fig.subplots_adjust(left=0.12, right=0.90, bottom=0.20, top=0.90)
 
     # ------------------------------------------------------------------
     # Status bar
@@ -336,6 +380,7 @@ class GUI:
         self._load_file(path)
 
     def _load_file(self, path: str):
+        self._clear_selection_state(redraw_map=False)
         self._show_progress(True)
         self._status(f'Loading {os.path.basename(path)} …')
         self.controller.load_file(path)
@@ -434,8 +479,7 @@ class GUI:
                          f"from  {os.path.basename(self.controller.filepath)}")
             if self._mpl_ready:
                 self._draw_gen += 1
-                threading.Thread(target=self._render_altitude,
-                                 args=(self._draw_gen,), daemon=True).start()
+                self._render_altitude(self._draw_gen)
             # if canvases not ready yet, _redraw_all will pick up terrain automatically
         self.root.after(0, _do)
 
@@ -447,8 +491,7 @@ class GUI:
                 f"  —  terrain unavailable: {msg[:60]}")
             if self._mpl_ready:
                 self._draw_gen += 1
-                threading.Thread(target=self._render_altitude,
-                                 args=(self._draw_gen,), daemon=True).start()
+                self._render_altitude(self._draw_gen)
         self.root.after(0, _do)
 
     # ------------------------------------------------------------------
@@ -456,17 +499,17 @@ class GUI:
     # ------------------------------------------------------------------
 
     def _redraw_all(self):
-        """Dispatch chart renders to background threads.
+        """Redraw map/charts on the Tk main thread.
 
-        matplotlib axes operations run on daemon threads; only canvas.draw()
-        (the Agg→Tk blit) is marshalled back to the UI thread via after(0).
-        _draw_gen discards stale renders if a newer redraw has started.
+        Tkinter/matplotlib UI objects are not thread-safe on macOS, so all
+        axes updates stay on the UI thread. Background work is kept for tile
+        fetching/network calls only.
         """
         self._draw_gen += 1
         gen = self._draw_gen
-        threading.Thread(target=self._render_map,      args=(gen,), daemon=True).start()
-        threading.Thread(target=self._render_altitude, args=(gen,), daemon=True).start()
-        threading.Thread(target=self._render_speed,    args=(gen,), daemon=True).start()
+        self._render_map(gen)
+        self._render_altitude(gen)
+        self._render_speed(gen)
         self._draw_summary()
 
 
@@ -476,12 +519,12 @@ class GUI:
         self.config.set('alt_type', self._alt_var.get())
         self._draw_gen += 1
         gen = self._draw_gen
-        threading.Thread(target=self._render_altitude, args=(gen,), daemon=True).start()
+        self._render_altitude(gen)
 
     # ---- Map ----------------------------------------------------------
 
     def _render_map(self, gen: int):
-        """Render map on BG thread; schedule canvas.draw() on UI thread."""
+        """Render map on the UI thread; tile fetching remains async."""
         import matplotlib.pyplot as plt
         ax = self._map_ax
         ax.clear()
@@ -507,6 +550,17 @@ class GUI:
                    marker='o', label='Home')
         ax.scatter([lons[-1]], [lats[-1]], c=RED,    s=80,  zorder=5,
                    marker='X', label='End')
+
+        # Optional selected-frame marker from chart clicks.
+        if self._selected_frame_idx is not None and 0 <= self._selected_frame_idx < len(frames):
+            fr = frames[self._selected_frame_idx]
+            self._map_selection_artist = ax.scatter(
+                [fr.longitude], [fr.latitude],
+                c=PIN_RED, s=160, zorder=7, marker='x', linewidths=2.4,
+                label='Selected'
+            )
+        else:
+            self._map_selection_artist = None
 
         # Colourbar — remove stale instance before creating a new one
         if self._map_cbar is not None:
@@ -614,7 +668,7 @@ class GUI:
     # ---- Altitude chart -----------------------------------------------
 
     def _render_altitude(self, gen: int):
-        """Render altitude chart on BG thread."""
+        """Render altitude chart on the UI thread."""
         ax = self._alt_ax
         ax.clear()
         self._style_ax(ax)
@@ -633,6 +687,23 @@ class GUI:
         label = 'Relative alt (m)' if alt_type == 'rel' else 'Absolute alt (m)'
         ax.set_ylabel(label, color=SUBTEXT, fontsize=7)
         ax.set_xlabel('Time (min)', color=SUBTEXT, fontsize=7)
+        self._apply_timeline_axis(ax)
+
+        # If a chart time is selected, show crosshair + value label.
+        selected = self._selected_chart_values()
+        if selected is not None:
+            x_min, alt_val, _speed_val, alt_text, _speed_text = selected
+            ax.axvline(x=x_min, color=TEXT, alpha=0.28, linewidth=1.0)
+            ax.scatter([x_min], [alt_val], c=PIN_RED, s=20, zorder=9)
+            ax.annotate(
+                alt_text,
+                xy=(x_min, alt_val),
+                xytext=(5, 6),
+                textcoords='offset points',
+                color=PIN_RED,
+                fontsize=7,
+                bbox=dict(boxstyle='round,pad=0.2', fc=BG2, ec=PIN_RED, alpha=0.85),
+            )
 
         # HAG on a fresh right axis each redraw (avoids clear() resetting twinx positioning)
         times_h, hags = self.controller.hag_series()
@@ -658,7 +729,7 @@ class GUI:
             ax2.set_ylabel(lbl, color=SUBTEXT, fontsize=7)
             ax2.set_yticks([])
 
-        self._alt_fig.tight_layout(pad=0.5, rect=[0, 0, 0.95, 1])
+        self._apply_timeline_layout(self._alt_fig)
         if hags:
             ax2.set_ylim(ax.get_ylim())   # sync AFTER layout is finalised
         if gen == self._draw_gen:
@@ -667,7 +738,7 @@ class GUI:
     # ---- Speed chart --------------------------------------------------
 
     def _render_speed(self, gen: int):
-        """Render speed chart on BG thread."""
+        """Render speed chart on the UI thread."""
         ax = self._spd_ax
         ax.clear()
         self._style_ax(ax)
@@ -682,10 +753,133 @@ class GUI:
         label = 'Speed (km/h)' if unit == 'kmh' else 'Speed (m/s)'
         ax.set_ylabel(label, color=SUBTEXT, fontsize=7)
         ax.set_xlabel('Time (min)', color=SUBTEXT, fontsize=7)
+        self._apply_timeline_axis(ax)
 
-        self._spd_fig.tight_layout(pad=0.5)
+        # If a chart time is selected, show crosshair + value label.
+        selected = self._selected_chart_values()
+        if selected is not None:
+            x_min, _alt_val, speed_val, _alt_text, speed_text = selected
+            ax.axvline(x=x_min, color=TEXT, alpha=0.28, linewidth=1.0)
+            ax.scatter([x_min], [speed_val], c=PIN_RED, s=20, zorder=9)
+            ax.annotate(
+                speed_text,
+                xy=(x_min, speed_val),
+                xytext=(5, 6),
+                textcoords='offset points',
+                color=PIN_RED,
+                fontsize=7,
+                bbox=dict(boxstyle='round,pad=0.2', fc=BG2, ec=PIN_RED, alpha=0.85),
+            )
+
+        self._apply_timeline_layout(self._spd_fig)
         if gen == self._draw_gen:
             self.root.after(0, self._spd_canvas.draw)
+
+    # ---- Chart → map linking ----------------------------------------
+
+    def _on_alt_chart_click(self, event):
+        self._on_chart_click(event)
+
+    def _on_speed_chart_click(self, event):
+        self._on_chart_click(event)
+
+    def _on_chart_click(self, event):
+        """Sync chart/map selection to clicked chart time; clear if outside plot."""
+        if event is None:
+            return
+        if not self.controller.loaded or not self.controller.frames:
+            return
+
+        if event.inaxes is None or event.xdata is None:
+            self._clear_selection_state(redraw_map=True)
+            self._redraw_selected_time_overlays()
+            return
+
+        clicked_seconds = max(0.0, float(event.xdata) * 60.0)
+        frames = self.controller.frames
+        t0 = frames[0].timestamp
+
+        nearest_idx = min(
+            range(len(frames)),
+            key=lambda i: abs((frames[i].timestamp - t0).total_seconds() - clicked_seconds)
+        )
+        self._selected_frame_idx = nearest_idx
+        self._draw_selected_map_marker()
+        self._redraw_selected_time_overlays()
+
+    def _selected_chart_values(self):
+        """Return selected x/y chart values and display strings, or None."""
+        if self._selected_frame_idx is None:
+            return None
+        if not self.controller.loaded or not self.controller.frames:
+            return None
+
+        idx = self._selected_frame_idx
+        if idx < 0 or idx >= len(self.controller.frames):
+            return None
+
+        frame = self.controller.frames[idx]
+        t0 = self.controller.frames[0].timestamp
+        x_min = (frame.timestamp - t0).total_seconds() / 60.0
+
+        alt_type = self.config.get('alt_type', 'rel')
+        alt_val = frame.rel_alt if alt_type == 'rel' else frame.abs_alt
+        alt_text = f'{alt_val:.1f} m'
+
+        speed_unit = self.config.get('speed_unit', 'kmh')
+        if speed_unit == 'kmh':
+            speed_val = frame.speed_kmh
+            speed_text = f'{speed_val:.1f} km/h'
+        else:
+            speed_val = frame.speed_ms
+            speed_text = f'{speed_val:.1f} m/s'
+
+        return x_min, alt_val, speed_val, alt_text, speed_text
+
+    def _redraw_selected_time_overlays(self):
+        if not self._mpl_ready or not self.controller.loaded:
+            return
+        self._draw_gen += 1
+        gen = self._draw_gen
+        self._render_altitude(gen)
+        self._render_speed(gen)
+
+    def _clear_selection_state(self, redraw_map: bool):
+        self._selected_frame_idx = None
+        if self._map_selection_artist is not None:
+            try:
+                self._map_selection_artist.remove()
+            except Exception:
+                pass
+            self._map_selection_artist = None
+            if redraw_map and hasattr(self, '_map_canvas'):
+                self._map_canvas.draw_idle()
+
+    def _draw_selected_map_marker(self):
+        if not self._mpl_ready or not self.controller.loaded:
+            return
+        if self._selected_frame_idx is None:
+            return
+        if not hasattr(self, '_map_ax') or not hasattr(self, '_map_canvas'):
+            return
+
+        if self._map_selection_artist is not None:
+            try:
+                self._map_selection_artist.remove()
+            except Exception:
+                pass
+
+        idx = self._selected_frame_idx
+        if idx < 0 or idx >= len(self.controller.frames):
+            self._map_selection_artist = None
+            return
+
+        fr = self.controller.frames[idx]
+        self._map_selection_artist = self._map_ax.scatter(
+            [fr.longitude], [fr.latitude],
+            c=PIN_RED, s=160, zorder=8, marker='x', linewidths=2.4
+        )
+        self._map_canvas.draw_idle()
 
     # ---- Summary text -------------------------------------------------
 

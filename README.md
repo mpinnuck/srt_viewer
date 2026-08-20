@@ -4,6 +4,19 @@ A desktop application for visualising flight telemetry from DJI Air 3S `.SRT` su
 
 ---
 
+## Release Notes
+
+### 2.4.0 (stable)
+
+- Added drag-and-drop `.SRT` file opening on the main window.
+- Added chart-to-map linking: clicking altitude or speed highlights the matching map sample.
+- Added synchronized chart selection overlays with vertical time guides and point value labels.
+- Aligned altitude and speed timeline scales/ticks so both charts line up vertically.
+- Improved macOS UI stability by moving matplotlib/Tk redraws to the main UI thread.
+- Hardened packaged app startup and TkDnD packaging fallback behavior.
+
+---
+
 ## Features
 
 - **Satellite map** — GPS track coloured by altitude, plotted over live Esri World Imagery satellite tiles

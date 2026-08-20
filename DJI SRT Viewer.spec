@@ -1,11 +1,33 @@
 # -*- mode: python ; coding: utf-8 -*-
 import subprocess
+from pathlib import Path
+
+
+def _tkdnd_datas():
+    """Return tkinterdnd2 tkdnd runtime files as data (keeps Tcl + dylib together)."""
+    out = []
+    try:
+        import tkinterdnd2  # noqa: F401
+        pkg_dir = Path(tkinterdnd2.__file__).resolve().parent
+        tkdnd_root = pkg_dir / 'tkdnd'
+        if tkdnd_root.exists():
+            # Bundle both classic Tcl8 and Tcl9 arm64 variants if present.
+            for variant in ('osx-arm64', 'osx-arm64-tcl9'):
+                src_dir = tkdnd_root / variant
+                if not src_dir.exists():
+                    continue
+                for src in src_dir.rglob('*'):
+                    if src.is_file():
+                        out.append((str(src), f'tkinterdnd2/tkdnd/{variant}'))
+    except Exception:
+        pass
+    return out
 
 a = Analysis(
     ['srt_viewer.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=_tkdnd_datas(),
     hiddenimports=['mercantile', 'requests', 'PIL', 'tkinterdnd2'],
     hookspath=[],
     hooksconfig={},

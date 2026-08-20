@@ -35,7 +35,13 @@ def main():
     config     = Config()
     controller = Controller(config)
 
-    root = TkinterDnD.Tk() if TkinterDnD is not None else tk.Tk()
+    if TkinterDnD is not None:
+        try:
+            root = TkinterDnD.Tk()
+        except Exception:
+            root = tk.Tk()
+    else:
+        root = tk.Tk()
     GUI(root, config, controller)
     root.mainloop()
 
