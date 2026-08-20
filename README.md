@@ -10,6 +10,7 @@ A desktop application for visualising flight telemetry from DJI Air 3S `.SRT` su
 - **Altitude chart** — time-series plot, switchable between relative (above home point) and absolute (above sea level); overlays a **HAG (Height Above Ground)** line fetched from the Open-Meteo terrain API
 - **Speed chart** — time-series plot in km/h, with guards against DJI timestamp glitches and frozen-GPS artefacts
 - **Flight summary** — date/time, duration, distance, max and average speed, max altitude, home point coordinates
+- **Drag-and-drop open** — drop a `.SRT` file onto the app window to load it instantly
 - **Export CSV** — all telemetry fields at 1 sample/second (frame, timestamp, lat/lon, altitude, speed, ISO, shutter, f-number, focal length, colour temperature)
 - **Export KML** — GPS track and home point marker for use in any GIS tool
 - **View in Google Maps** — opens a local map in your browser showing the full flight path and markers
@@ -39,7 +40,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # Install dependencies
-pip install matplotlib numpy mercantile requests pillow
+pip install matplotlib numpy mercantile requests pillow tkinterdnd2
 ```
 
 ---
@@ -73,8 +74,8 @@ cp -r "dist/DJI SRT Viewer/DJI SRT Viewer.app" /Applications/
 
 ### Opening a flight log
 
-1. Click **📂 Open SRT** in the toolbar.
-2. Navigate to the `.SRT` file saved alongside your DJI video and select it.
+1. Click **📂 Open SRT** in the toolbar, or drag and drop a `.SRT` file onto the app window.
+2. If using the picker, navigate to the `.SRT` file saved alongside your DJI video and select it.
 3. A progress bar appears while the file is parsed (large files take a few seconds). When complete, the map, charts, and summary update automatically.
 
 > The app remembers the last directory you opened so you can find your files quickly next time.

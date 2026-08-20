@@ -25,6 +25,7 @@ import tempfile
 import subprocess
 import platform
 import threading
+from urllib.parse import urlparse, unquote
 from typing import Optional
 
 from config import Config
@@ -49,7 +50,7 @@ def _ensure_matplotlib():
     _mpl_ready = True
 
 
-APP_VERSION = '2.3'
+APP_VERSION = '2.4'
 
 # ---------------------------------------------------------------------------
 # Colour palette
@@ -90,6 +91,7 @@ class GUI:
         self._build_toolbar()
         self._build_main_area()
         self._build_statusbar()
+        self._setup_drag_and_drop()
 
         # Import matplotlib in background immediately so it's ready by first file open
         threading.Thread(target=_ensure_matplotlib, daemon=True).start()
@@ -97,9 +99,22 @@ class GUI:
         # Try reopen last file
         last = config.get('last_srt_dir', '')
         if last:
-            self._status(f"Last directory: {last}  –  Open an SRT file to begin.")
+            self._status(f"Last directory: {last}  –  Open or drop an SRT file to begin.")
         else:
-            self._status("Open a DJI .SRT file to begin.")
+            self._status("Open or drop a DJI .SRT file to begin.")
+
+    def _setup_drag_and_drop(self):
+        """Enable file drop when TkDnD is available (no-op otherwise)."""
+        self._drag_drop_ready = False
+        if not (hasattr(self.root, 'drop_target_register') and hasattr(self.root, 'dnd_bind')):
+            return
+
+        try:
+            self.root.drop_target_register('DND_Files')
+            self.root.dnd_bind('<<Drop>>', self._on_file_drop)
+            self._drag_drop_ready = True
+        except Exception:
+            self._drag_drop_ready = False
 
     # ------------------------------------------------------------------
     # Window setup
@@ -318,9 +333,45 @@ class GUI:
         )
         if not path:
             return
+        self._load_file(path)
+
+    def _load_file(self, path: str):
         self._show_progress(True)
         self._status(f'Loading {os.path.basename(path)} …')
         self.controller.load_file(path)
+
+    def _on_file_drop(self, event):
+        paths = self._parse_drop_paths(getattr(event, 'data', ''))
+        srt_path = next((p for p in paths if p.lower().endswith('.srt')), None)
+        if not srt_path:
+            self._status('Drop a DJI .SRT file to load.')
+            return 'break'
+        self._load_file(srt_path)
+        return 'break'
+
+    def _parse_drop_paths(self, raw_data: str) -> list[str]:
+        if not raw_data:
+            return []
+
+        try:
+            candidates = list(self.root.tk.splitlist(raw_data))
+        except tk.TclError:
+            candidates = raw_data.split()
+
+        paths = []
+        for item in candidates:
+            path = item.strip().strip('{}')
+            if not path:
+                continue
+            if path.startswith('file://'):
+                parsed = urlparse(path)
+                path = unquote(parsed.path)
+                # TkDnD can deliver file URIs with a leading slash on Windows.
+                if os.name == 'nt' and len(path) >= 3 and path[0] == '/' and path[2] == ':':
+                    path = path[1:]
+            if os.path.isfile(path):
+                paths.append(path)
+        return paths
 
     # ------------------------------------------------------------------
     # Progress callbacks (called from background thread → marshal to UI)

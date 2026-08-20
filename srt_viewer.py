@@ -11,6 +11,7 @@ cp -r "dist/DJI SRT Viewer.app" /Applications/
 
 import os
 import sys
+import importlib
 
 # Ensure Homebrew binaries (ffmpeg, etc.) are on PATH when launched
 # from Spotlight or Finder, which inherit a minimal environment.
@@ -19,6 +20,12 @@ for _p in ('/opt/homebrew/bin', '/usr/local/bin'):
         os.environ['PATH'] = _p + ':' + os.environ.get('PATH', '')
 
 import tkinter as tk
+try:
+    _tkdnd_mod = importlib.import_module('tkinterdnd2')
+    TkinterDnD = getattr(_tkdnd_mod, 'TkinterDnD', None)
+except Exception:
+    TkinterDnD = None
+
 from config import Config
 from controller import Controller
 from gui import GUI
@@ -28,7 +35,7 @@ def main():
     config     = Config()
     controller = Controller(config)
 
-    root = tk.Tk()
+    root = TkinterDnD.Tk() if TkinterDnD is not None else tk.Tk()
     GUI(root, config, controller)
     root.mainloop()
 

@@ -2,6 +2,7 @@ matplotlib
 pillow
 requests
 mercantile
+tkinterdnd2
 
 # Build only — not needed at runtime
 pyinstaller
