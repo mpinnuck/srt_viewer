@@ -50,7 +50,7 @@ def _ensure_matplotlib():
     _mpl_ready = True
 
 
-APP_VERSION = '2.5'
+APP_VERSION = '2.6'
 
 # ---------------------------------------------------------------------------
 # Colour palette
@@ -89,6 +89,7 @@ class GUI:
         self._temp_files: list  = []
         self._selected_frame_idx: Optional[int] = None
         self._map_selection_artist = None
+        self._chart_drag_active = False
         self._pending_open_path: Optional[str] = None
 
         self._setup_window()
@@ -312,9 +313,11 @@ class GUI:
         self._spd_canvas = FigureCanvasTkAgg(self._spd_fig, master=self._spd_parent)
         self._spd_canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=4)
 
-        # Click either chart to highlight the corresponding map sample.
-        self._alt_canvas.mpl_connect('button_press_event', self._on_alt_chart_click)
-        self._spd_canvas.mpl_connect('button_press_event', self._on_speed_chart_click)
+        # Drag on either chart to scrub the selected map sample and value labels.
+        for canvas in (self._alt_canvas, self._spd_canvas):
+            canvas.mpl_connect('button_press_event', self._on_chart_press)
+            canvas.mpl_connect('motion_notify_event', self._on_chart_drag)
+            canvas.mpl_connect('button_release_event', self._on_chart_release)
 
         self._mpl_ready = True
         self._redraw_all()
@@ -822,35 +825,52 @@ class GUI:
 
     # ---- Chart → map linking ----------------------------------------
 
-    def _on_alt_chart_click(self, event):
-        self._on_chart_click(event)
+    def _on_chart_press(self, event):
+        if event is None or getattr(event, 'button', None) != 1:
+            return
+        self._chart_drag_active = True
+        self._apply_chart_selection_from_event(event, clear_outside=True)
 
-    def _on_speed_chart_click(self, event):
-        self._on_chart_click(event)
+    def _on_chart_drag(self, event):
+        if not self._chart_drag_active:
+            return
+        self._apply_chart_selection_from_event(event, clear_outside=False)
 
-    def _on_chart_click(self, event):
-        """Sync chart/map selection to clicked chart time; clear if outside plot."""
+    def _on_chart_release(self, event):
+        if getattr(event, 'button', None) == 1:
+            self._chart_drag_active = False
+
+    def _apply_chart_selection_from_event(self, event, clear_outside: bool):
+        """Sync chart/map selection to the chart position under the pointer."""
         if event is None:
             return
         if not self.controller.loaded or not self.controller.frames:
             return
 
         if event.inaxes is None or event.xdata is None:
-            self._clear_selection_state(redraw_map=True)
-            self._redraw_selected_time_overlays()
+            if clear_outside:
+                self._clear_selection_state(redraw_map=True)
+                self._redraw_selected_time_overlays()
             return
 
-        clicked_seconds = max(0.0, float(event.xdata) * 60.0)
+        selected_idx = self._nearest_frame_idx_for_chart_x(float(event.xdata))
+        if selected_idx is None:
+            return
+
+        self._selected_frame_idx = selected_idx
+        self._draw_selected_map_marker()
+        self._redraw_selected_time_overlays()
+
+    def _nearest_frame_idx_for_chart_x(self, x_minutes: float):
+        """Return the frame index nearest the supplied chart x-position."""
+        clicked_seconds = max(0.0, float(x_minutes) * 60.0)
         frames = self.controller.frames
         t0 = frames[0].timestamp
 
-        nearest_idx = min(
+        return min(
             range(len(frames)),
             key=lambda i: abs((frames[i].timestamp - t0).total_seconds() - clicked_seconds)
         )
-        self._selected_frame_idx = nearest_idx
-        self._draw_selected_map_marker()
-        self._redraw_selected_time_overlays()
 
     def _selected_chart_values(self):
         """Return selected x/y chart values and display strings, or None."""

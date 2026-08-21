@@ -6,10 +6,10 @@ A desktop application for visualising flight telemetry from DJI Air 3S `.SRT` su
 
 ## Release Notes
 
-### 2.4.0 (stable)
+### 2.5.0 (stable)
 
 - Added drag-and-drop `.SRT` file opening on the main window.
-- Added chart-to-map linking: clicking altitude or speed highlights the matching map sample.
+- Added chart scrubbing: click or drag on altitude or speed to move the selected sample across the graphs and map.
 - Added synchronized chart selection overlays with vertical time guides and point value labels.
 - Aligned altitude and speed timeline scales/ticks so both charts line up vertically.
 - Improved macOS UI stability by moving matplotlib/Tk redraws to the main UI thread.
@@ -22,6 +22,7 @@ A desktop application for visualising flight telemetry from DJI Air 3S `.SRT` su
 - **Satellite map** — GPS track coloured by altitude, plotted over live Esri World Imagery satellite tiles
 - **Altitude chart** — time-series plot, switchable between relative (above home point) and absolute (above sea level); overlays a **HAG (Height Above Ground)** line fetched from the Open-Meteo terrain API
 - **Speed chart** — time-series plot in km/h, with guards against DJI timestamp glitches and frozen-GPS artefacts
+- **Linked chart scrubbing** — click or drag on either chart to move the timeline cursor, update the map marker, and inspect the current altitude/speed values
 - **Flight summary** — date/time, duration, distance, max and average speed, max altitude, home point coordinates
 - **Drag-and-drop open** — drop a `.SRT` file onto the app window to load it instantly
 - **Export CSV** — all telemetry fields at 1 sample/second (frame, timestamp, lat/lon, altitude, speed, ISO, shutter, f-number, focal length, colour temperature)
@@ -109,6 +110,8 @@ The **FLIGHT PATH** panel shows the GPS track drawn as a coloured line over a sa
 - **SPEED** — ground speed in km/h derived from consecutive GPS positions. Samples where the GPS position has not changed are skipped to avoid frozen-coordinate artefacts. Timestamp glitches in the SRT file (a DJI firmware quirk where the clock resets mid-recording) are detected and suppressed; affected frames show as a brief zero rather than an impossible speed spike.
 
 Both charts share the same time axis (minutes from takeoff).
+
+Click or drag anywhere on either chart to scrub through the flight. As the cursor moves, the viewer keeps the altitude and speed overlays in sync and moves the selected marker on the map to the nearest sampled position.
 
 ### HAG (Height Above Ground)
 
