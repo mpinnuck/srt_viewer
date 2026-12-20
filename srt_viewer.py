@@ -6,9 +6,11 @@ Entry point.
 Build commands
 source .venv/bin/activate
 .venv/bin/pyinstaller --clean --noconfirm "DJI SRT Viewer.spec"
-cp -r "dist/DJI SRT Viewer.app" /Applications/
+open dist
+Drag the app to Applications and choose Replace if prompted.
 """
 
+import argparse
 import os
 import sys
 import importlib
@@ -32,19 +34,18 @@ from gui import GUI
 
 
 def _initial_srt_paths(argv):
-    paths = []
-    for arg in argv[1:]:
-        if not arg:
-            continue
-        if os.path.isfile(arg) and arg.lower().endswith('.srt'):
-            paths.append(arg)
-    return paths
+    parser = argparse.ArgumentParser(description='View DJI SRT flight logs.')
+    parser.add_argument('files', nargs='*', metavar='SRT_FILE',
+                        help='SRT file to open (the first valid file is used)')
+    # macOS may add a process serial number when launching an app bundle.
+    args = [arg for arg in argv[1:] if not arg.startswith('-psn_')]
+    return parser.parse_args(args).files
 
 
 def main():
+    initial_paths = _initial_srt_paths(sys.argv)
     config     = Config()
     controller = Controller(config)
-    initial_paths = _initial_srt_paths(sys.argv)
 
     if TkinterDnD is not None:
         try:

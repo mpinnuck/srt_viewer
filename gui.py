@@ -18,6 +18,7 @@ Layout:
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import os
+import sys
 import math
 import queue
 import webbrowser
@@ -50,7 +51,7 @@ def _ensure_matplotlib():
     _mpl_ready = True
 
 
-APP_VERSION = '2.6'
+APP_VERSION = '2.7'
 
 # ---------------------------------------------------------------------------
 # Colour palette
@@ -124,13 +125,9 @@ class GUI:
 
     def _setup_mac_open_document(self):
         """Handle repeated Finder/Open With requests in the running macOS app."""
-        if os.name != 'posix' or not hasattr(self.root, 'createcommand'):
+        if sys.platform != 'darwin':
             return
-
-        try:
-            self.root.createcommand('::tk::mac::OpenDocument', self._on_mac_open_document)
-        except Exception:
-            pass
+        self.root.createcommand('::tk::mac::OpenDocument', self._on_mac_open_document)
 
     # ------------------------------------------------------------------
     # Window setup
@@ -408,12 +405,7 @@ class GUI:
 
     def _on_mac_open_document(self, *paths):
         """Tcl callback for macOS open-document events from Finder/Spotlight."""
-        if not paths:
-            return
-        for path in paths:
-            if path and os.path.isfile(path) and path.lower().endswith('.srt'):
-                self._queue_open_file(path)
-                return
+        self.open_external_files(*paths)
 
     def open_external_files(self, *paths):
         """Open files passed from the launcher or external app-open events."""
@@ -421,6 +413,9 @@ class GUI:
             if path and os.path.isfile(path) and path.lower().endswith('.srt'):
                 self._queue_open_file(path)
                 return
+        if paths:
+            messagebox.showerror('Cannot open file',
+                                 f'Please select an existing SRT file:\n{paths[0]}')
 
     def _queue_open_file(self, path: str):
         """Schedule file opening on the Tk event loop and keep only the latest request."""

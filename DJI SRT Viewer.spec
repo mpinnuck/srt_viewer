@@ -62,7 +62,8 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
-    argv_emulation=True,
+    # Tk handles Finder open events; bootloader emulation can crash Tk on macOS.
+    argv_emulation=False,
     target_arch='arm64',
     codesign_identity=None,
     entitlements_file=None,
@@ -89,7 +90,19 @@ app = BUNDLE(
                 'CFBundleTypeName': 'SRT Subtitle File',
                 'CFBundleTypeRole': 'Viewer',
                 'CFBundleTypeExtensions': ['srt', 'SRT'],
+                'LSItemContentTypes': ['com.microconcepts.dji-srt-viewer.srt'],
                 'LSHandlerRank': 'Owner',
+            },
+        ],
+        'UTImportedTypeDeclarations': [
+            {
+                'UTTypeIdentifier': 'com.microconcepts.dji-srt-viewer.srt',
+                'UTTypeDescription': 'SRT Subtitle File',
+                'UTTypeConformsTo': ['public.text'],
+                'UTTypeTagSpecification': {
+                    'public.filename-extension': ['srt'],
+                    'public.mime-type': 'application/x-subrip',
+                },
             },
         ],
     },

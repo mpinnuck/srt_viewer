@@ -63,6 +63,8 @@ pip install matplotlib numpy mercantile requests pillow tkinterdnd2
 
 ```bash
 .venv/bin/python srt_viewer.py
+# Or open a specific flight log:
+.venv/bin/python srt_viewer.py "/path/to/flight.SRT"
 ```
 
 ---
@@ -72,15 +74,16 @@ pip install matplotlib numpy mercantile requests pillow tkinterdnd2
 ```bash
 .venv/bin/pip install pyinstaller
 .venv/bin/pyinstaller --clean --noconfirm "DJI SRT Viewer.spec"
+ditto "dist/DJI SRT Viewer.app" "/Applications/DJI SRT Viewer.app"
 ```
 
-The app bundle is written to `dist/DJI SRT Viewer/DJI SRT Viewer.app`.
+The app bundle is written to `dist/DJI SRT Viewer.app`.
 
 **Install to Applications:**
 
-```bash
-cp -r "dist/DJI SRT Viewer/DJI SRT Viewer.app" /Applications/
-```
+Open `dist` in Finder, then drag `DJI SRT Viewer.app` to Applications.
+If an older copy is already installed, choose **Replace** rather than merging
+the app bundles.
 
 ---
 
@@ -93,6 +96,8 @@ cp -r "dist/DJI SRT Viewer/DJI SRT Viewer.app" /Applications/
 3. A progress bar appears while the file is parsed (large files take a few seconds). When complete, the map, charts, and summary update automatically.
 
 > The app remembers the last directory you opened so you can find your files quickly next time.
+
+On macOS, you can also right-click an `.SRT` file in Finder and choose **Open With → DJI SRT Viewer**, whether the app is already running or not. Rebuild and reinstall the app after updating it so Finder sees the file association.
 
 ### Reading the map
 
