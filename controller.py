@@ -7,7 +7,7 @@ Terrain / HAG
 -------------
 After an SRT file is loaded, fetch_terrain() fires a background thread that
 calls the Open-Meteo elevation API (free, no key required) to obtain terrain
-elevation for a 1-in-10 subsample of the flight's GPS track, then
+elevation at up to 100 points spread evenly along the flight's GPS track, then
 linearly interpolates back to every frame.  This keeps the request well within
 the API's rate limit (≤100 coordinates per call).
 
@@ -46,7 +46,7 @@ class Controller:
 
     def __init__(self, config: Config):
         self.config  = config
-        self._parser = SRTParser(stride=config.get('stride', 60))
+        self._parser = SRTParser(stride=config.get('gps_stride', 10))
         self.frames:   List[FlightFrame] = []
         self.stats:    dict = {}
         self.filepath: str = ''
@@ -93,7 +93,7 @@ class Controller:
 
     def _load_worker(self, filepath: str, generation: int):
         try:
-            self._parser.stride = self.config.get('stride', 60)
+            self._parser.stride = self.config.get('gps_stride', 10)
             frames = self._parser.parse(
                 filepath,
                 progress_callback=self._progress_cb
@@ -146,11 +146,10 @@ class Controller:
             import requests
             import numpy as np
 
-            # Sample every 10th frame — terrain changes slowly (1 batch, no rate limiting)
-            STRIDE = 10
-            sampled_indices = list(range(0, len(self.frames), STRIDE))
-            if sampled_indices[-1] != len(self.frames) - 1:
-                sampled_indices.append(len(self.frames) - 1)
+            # Spread up to 100 points (the API's limit per call) along the flight
+            count = min(100, len(self.frames))
+            sampled_indices = sorted({int(i) for i in
+                                      np.linspace(0, len(self.frames) - 1, count)})
             sampled = [self.frames[i] for i in sampled_indices]
 
             resp = requests.get(

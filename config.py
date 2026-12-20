@@ -11,7 +11,7 @@ _DEFAULT_CONFIG = {
     "last_srt_dir":    "",
     "window_width":    1400,
     "window_height":   860,
-    "stride":          60,        # parse every Nth frame (60 = 1/sec at 60fps)
+    "gps_stride":      10,        # sample every Nth 10 Hz interval (10 = 1/sec)
     "map_tile_server": "OpenStreetMap",
     "speed_unit":      "kmh",     # "kmh" or "ms"
     "alt_type":        "rel",     # "rel" or "abs"
@@ -52,6 +52,9 @@ class Config:
             try:
                 with open(_CONFIG_PATH, 'r') as f:
                     saved = json.load(f)
+                legacy_stride = saved.pop('stride', None)
+                if legacy_stride is not None and 'gps_stride' not in saved:
+                    saved['gps_stride'] = 10 if legacy_stride == 60 else legacy_stride
                 self._data.update(saved)
             except Exception:
                 pass  # corrupt config – use defaults

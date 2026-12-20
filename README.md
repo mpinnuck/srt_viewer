@@ -112,7 +112,7 @@ The **FLIGHT PATH** panel shows the GPS track drawn as a coloured line over a sa
 ### Reading the charts
 
 - **ALTITUDE** — shows relative altitude (metres above the home point) by default. Switch to absolute altitude (metres above sea level) using the **Relative / Absolute** toggle in the toolbar. A dashed **HAG** line (Height Above Ground) is overlaid on the same scale once terrain data has been fetched from the Open-Meteo API (usually within a second of loading). Both lines share the same left-axis scale so the gap between them directly shows terrain rise below the drone.
-- **SPEED** — ground speed in km/h derived from consecutive GPS positions. Samples where the GPS position has not changed are skipped to avoid frozen-coordinate artefacts. Timestamp glitches in the SRT file (a DJI firmware quirk where the clock resets mid-recording) are detected and suppressed; affected frames show as a brief zero rather than an impossible speed spike.
+- **SPEED** — ground speed in km/h, measured over about half a second of GPS positions. Telemetry continues to be sampled while hovering; samples with no GPS fix are skipped. Subtitle timing is used rather than the clock, which a DJI firmware quirk can reset mid-recording; any remaining impossible speed shows as a brief zero rather than a spike.
 
 Both charts share the same time axis (minutes from takeoff).
 

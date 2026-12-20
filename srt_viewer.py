@@ -6,8 +6,7 @@ Entry point.
 Build commands
 source .venv/bin/activate
 .venv/bin/pyinstaller --clean --noconfirm "DJI SRT Viewer.spec"
-open dist
-Drag the app to Applications and choose Replace if prompted.
+ditto "dist/DJI SRT Viewer.app" "/Applications/DJI SRT Viewer.app"
 """
 
 import argparse

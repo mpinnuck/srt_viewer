@@ -51,7 +51,7 @@ def _ensure_matplotlib():
     _mpl_ready = True
 
 
-APP_VERSION = '2.7'
+APP_VERSION = '2.8'
 
 # ---------------------------------------------------------------------------
 # Colour palette
@@ -569,6 +569,7 @@ class GUI:
     def _render_map(self, gen: int):
         """Render map on the UI thread; tile fetching remains async."""
         import matplotlib.pyplot as plt
+        from matplotlib.collections import LineCollection
         ax = self._map_ax
         ax.clear()
         self._style_ax(ax)
@@ -583,10 +584,13 @@ class GUI:
         norm    = plt.Normalize(0, max_alt)
         cmap    = plt.cm.plasma
 
-        for i in range(1, len(lats)):
-            c = cmap(norm((alts[i-1] + alts[i]) / 2))
-            ax.plot([lons[i-1], lons[i]], [lats[i-1], lats[i]],
-                    color=c, linewidth=1.5, solid_capstyle='round')
+        # One collection rather than a line per segment, so the marker drags smoothly
+        points = list(zip(lons, lats))
+        track = LineCollection(list(zip(points[:-1], points[1:])), cmap=cmap, norm=norm,
+                               linewidths=1.5, capstyle='round')
+        track.set_array([(a + b) / 2 for a, b in zip(alts[:-1], alts[1:])])
+        ax.add_collection(track)
+        ax.autoscale_view()
 
         # Home + end markers
         ax.scatter([lons[0]],  [lats[0]],  c=GREEN,  s=80,  zorder=5,

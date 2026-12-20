@@ -3,7 +3,7 @@ hud_exporter.py  –  HUD video overlay exporter for DJI SRT Viewer.
 
 Workflow
 --------
-1.  Re-parse the SRT file at stride=1 (every GPS-change frame) so the
+1.  Re-parse the SRT file at stride=1 (about 10 samples per second) so the
     telemetry matches the video's actual frame rate as closely as possible.
 2.  Derive heading (GPS-course bearing) and vertical speed from successive
     frames.
@@ -120,12 +120,12 @@ def build_hud_frames(srt_path: str,
                      progress_cb: Optional[Callable[[float], None]] = None,
                      terrain_elevations: Optional[List[float]] = None
                      ) -> List[HudFrame]:
-    """Re-parse the SRT at full GPS-change resolution and derive HUD fields.
+    """Re-parse the SRT at 10 Hz and derive HUD fields.
 
-    terrain_elevations: optional list aligned to the main app's stride=60 frames.
+    terrain_elevations: optional list spread evenly along the flight (the main app's samples).
     HAG = rel_alt - (terrain[i] - terrain[0]).
     """
-    parser = SRTParser(stride=1)   # every GPS change event
+    parser = SRTParser(stride=1)
     raw: List[FlightFrame] = parser.parse(srt_path, progress_callback=progress_cb)
 
     hud: List[HudFrame] = []
@@ -280,6 +280,14 @@ def write_ass(hud_frames: List[HudFrame],
     px, py    = _ass_position(cfg.corner, cfg.margin_x, cfg.margin_y, vid_w, vid_h)
     bold_i    = '1' if cfg.bold else '0'
 
+    # With BorderStyle 3 the background box is the 'outline': it is drawn in
+    # OutlineColour and needs a non-zero Outline width, which is its padding.
+    box_pad = max(4, cfg.font_size // 6)
+
+    # ASS colours are blue-green-red; the setting is red-green-blue
+    rgb = cfg.font_colour
+    bgr = rgb[4:6] + rgb[2:4] + rgb[0:2]
+
     # ASS alpha is inverted (0x00 = opaque, 0xFF = transparent)
     bg_ass_alpha = 255 - cfg.bg_alpha
     bg_alpha_hex = f'{bg_ass_alpha:02X}'
@@ -293,7 +301,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: HUD,Courier New,{cfg.font_size},&H00{cfg.font_colour},&H000000FF,&H00000000,&H{bg_alpha_hex}000000,{bold_i},0,0,0,100,100,0,0,3,0,0,{alignment},0,0,0,1
+Style: HUD,Courier New,{cfg.font_size},&H00{bgr},&H000000FF,&H{bg_alpha_hex}000000,&H{bg_alpha_hex}000000,{bold_i},0,0,0,100,100,0,0,3,{box_pad},0,{alignment},0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

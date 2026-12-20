@@ -7,30 +7,28 @@ The SRT file contains one block per video frame (60 fps → ~57 000 blocks for a
 15-minute flight).  The GPS receiver inside the drone updates at 10 Hz, so
 consecutive frames often carry identical coordinates.
 
-Rather than sampling every Nth *frame* (which risks landing on a frozen-GPS
-frame and producing a false zero/double-speed spike pair), the parser counts
-GPS *change* events and keeps every stride-th change.  At 10 Hz GPS and
-stride=10 this yields ~1 genuine position update per second — the same
-effective rate as before, but every sample is guaranteed to have a real
-position delta.
+The parser keeps samples at intervals of stride / 10 seconds, matching the
+10 Hz GPS update rate.  It also keeps samples during a hover, when coordinates
+do not change, so altitude and other telemetry remain available.
 
 Speed calculation
 -----------------
-Ground speed is derived from consecutive (lat, lon) pairs and the wall-clock
-timestamp delta.  Two guards are applied to handle DJI firmware quirks:
+Ground speed is the distance covered over about the last half second, using
+every GPS update whatever the stride.  SRT positions are rounded to about 0.1 m,
+so speed over a single 0.1 s update would jump by several km/h.
 
-* dt ≤ 0.1 s — DJI's SRT writer occasionally resets its timestamp counter at
-  a buffer boundary, causing the timestamp to jump backwards by several
-  seconds mid-flight.  Any sample pair with a non-positive or implausibly
-  small dt is skipped (speed left at 0.0).
+* Time comes from the subtitle timing, not the wall-clock timestamp, because
+  DJI's timestamps occasionally jump backwards by several seconds mid-flight.
 
-* speed > MAX_SPEED_MS — residual outliers from any other cause are clamped to
-  0.0 rather than propagated as spikes.  Glitch frames appear as brief dips on
-  the speed chart rather than impossible 140 km/h spikes.
+* speed > MAX_SPEED_MS — residual outliers from any other cause are set to
+  0.0 rather than propagated as spikes.
+
+Samples without a GPS fix (written by DJI as 0, 0) are skipped.
 """
 
 import re
 import math
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Optional
@@ -105,11 +103,14 @@ class SRTParser:
     Parameters
     ----------
     stride : int
-        Parse every Nth frame.  stride=60 yields ~1 sample/second at 60 fps.
-        stride=1 parses every frame (slow for 57 k-frame files).
+        Sample every Nth 10 Hz interval.  stride=10 yields ~1 sample/second
+        and stride=1 yields ~10 samples/second.
     """
 
-    def __init__(self, stride: int = 60):
+    SPEED_WINDOW_S = 0.49     # just under 0.5 s, so ms rounding can't add a sample
+    MAX_SPEED_MS   = 25.0     # ~90 km/h, above the Air 3S maximum of ~21 m/s
+
+    def __init__(self, stride: int = 10):
         self.stride = stride
 
     def parse(self, filepath: str,
@@ -125,11 +126,11 @@ class SRTParser:
         total  = len(blocks)
         frames: List[FlightFrame] = []
 
-        # Count GPS-change events so we subsample on real position updates,
-        # not fixed frame indices — avoids frozen-GPS speed spikes.
+        recent: deque = deque()   # (video_time, lat, lon) of the latest GPS updates
         last_lat: Optional[float] = None
         last_lon: Optional[float] = None
-        gps_change_count = 0
+        last_video_time: Optional[float] = None
+        next_sample_time: Optional[float] = None
 
         for i, block in enumerate(blocks):
             m = _BLOCK_PATTERN.search(block)
@@ -139,23 +140,27 @@ class SRTParser:
             lat = float(m.group(8))
             lon = float(m.group(9))
 
-            # Skip frames where GPS hasn't moved since the last fix
-            if lat == last_lat and lon == last_lon:
+            # DJI writes 0, 0 when there is no GPS fix
+            if lat == 0.0 and lon == 0.0:
                 continue
 
-            last_lat, last_lon = lat, lon
-            gps_change_count += 1
-
-            # Subsample: keep 1 in every stride GPS-change events (~1 Hz)
-            if gps_change_count % self.stride != 0:
-                continue
-
-            # Parse SRT timestamp from the first line of the block
             vtt_start = ''
             for line in block.splitlines():
                 if '-->' in line:
                     vtt_start = line.split('-->')[0].strip()
                     break
+            video_time = _parse_video_time(vtt_start)
+            if last_video_time is not None and video_time < last_video_time:
+                next_sample_time = None
+            last_video_time = video_time
+            sample_due = next_sample_time is None or video_time + 0.001 >= next_sample_time
+
+            if lat != last_lat or lon != last_lon or sample_due:
+                speed_ms = self._ground_speed(recent, video_time, lat, lon)
+                last_lat, last_lon = lat, lon
+            if not sample_due:
+                continue
+            next_sample_time = video_time + self.stride / 10
 
             try:
                 ts = datetime.strptime(m.group(3), '%Y-%m-%d %H:%M:%S.%f')
@@ -165,7 +170,7 @@ class SRTParser:
             frame = FlightFrame(
                 frame_num  = int(m.group(1)),
                 timestamp  = ts,
-                video_time = _parse_video_time(vtt_start),
+                video_time = video_time,
                 iso        = int(m.group(4)),
                 shutter    = m.group(5).strip(),
                 fnum       = float(m.group(6)),
@@ -175,36 +180,36 @@ class SRTParser:
                 rel_alt    = float(m.group(10)),
                 abs_alt    = float(m.group(11)),
                 color_temp = int(m.group(12)),
+                speed_ms   = speed_ms,
+                speed_kmh  = speed_ms * 3.6,
             )
             frames.append(frame)
 
             if progress_callback and i % max(1, total // 100) == 0:
                 progress_callback(i / total * 100)
 
-        # Compute speed from successive GPS positions and time deltas.
-        # Guard against SRT timestamp glitches (negative or near-zero dt) and
-        # physically impossible speeds caused by DJI firmware timestamp resets.
-        MAX_SPEED_MS = 25.0   # ~90 km/h — well above Air 3S max of ~19 m/s
-        for idx in range(1, len(frames)):
-            prev, curr = frames[idx - 1], frames[idx]
-            dt = (curr.timestamp - prev.timestamp).total_seconds()
-            if dt > 0.1:
-                dist = _haversine(prev.latitude, prev.longitude,
-                                  curr.latitude, curr.longitude)
-                speed_ms = dist / dt
-                if speed_ms <= MAX_SPEED_MS:
-                    curr.speed_ms  = speed_ms
-                    curr.speed_kmh = speed_ms * 3.6
-                # else: leave at 0.0 — glitch frame, shows as dip not spike
-        if frames:
-            frames[0].speed_ms  = 0.0
-            frames[0].speed_kmh = 0.0
-
         if progress_callback:
             progress_callback(100.0)
 
         return frames
 
+    @classmethod
+    def _ground_speed(cls, recent: deque, video_time: float, lat: float, lon: float) -> float:
+        """Average speed in m/s over the last SPEED_WINDOW_S seconds.
+
+        Adds this GPS update to `recent` and drops those no longer needed.
+        """
+        if recent and video_time <= recent[-1][0]:
+            recent.clear()                      # out-of-order frame: start again
+        # Keep just one update at or before the start of the window
+        while len(recent) > 1 and video_time - recent[1][0] >= cls.SPEED_WINDOW_S:
+            recent.popleft()
+        speed = 0.0
+        if recent:
+            then, lat0, lon0 = recent[0]
+            speed = _haversine(lat0, lon0, lat, lon) / (video_time - then)
+        recent.append((video_time, lat, lon))
+        return speed if speed <= cls.MAX_SPEED_MS else 0.0   # glitch shows as a dip, not a spike
 
     # ------------------------------------------------------------------
     # Convenience statistics helpers
